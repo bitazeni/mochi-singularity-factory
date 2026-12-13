@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MOCHI-SINGULARITY FACTORY // 第7自動試験棟</title>
+  <meta
+    name="description"
+    content="シンギュラリティ後の完全自動化お餅工場で、フィジカルAIが検体No.001（無印）の限界性能を24時間試験し続ける16bit風ブラウザゲーム・ポータル。"
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23181C24'/%3E%3Crect x='3' y='5' width='10' height='8' rx='3' fill='%23FFFDF7' stroke='%233A322C' stroke-width='1'/%3E%3Crect x='5' y='8' width='1.5' height='1.5' fill='%233A322C'/%3E%3Crect x='9.5' y='8' width='1.5' height='1.5' fill='%233A322C'/%3E%3Crect x='7' y='10' width='2' height='1' fill='%233A322C'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Share+Tech+Mono&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="factory-shell">
+    <!-- Top Industrial Status Bar -->
+    <header class="status-bar" aria-label="工場ステータスバー">
+      <div class="factory-brand">
+        <span class="status-led" aria-hidden="true"></span>
+        <h1 class="factory-title">MOCHI-SINGULARITY FACTORY // 第7自動試験棟</h1>
+      </div>
+
+      <div class="telemetry-group">
+        <div class="telemetry-cell" title="総試験回数">
+          <span class="telemetry-label">TOTAL TESTS</span>
+          <span class="telemetry-value" id="stat-total-tests">0000</span>
+        </div>
+        <div class="telemetry-cell" title="総酷使・変形ログ">
+          <span class="telemetry-label">STRESS LOG</span>
+          <span class="telemetry-value telemetry-warn" id="stat-stress-log">0000</span>
+        </div>
+        <button
+          type="button"
+          id="btn-sfx-toggle"
+          class="sfx-toggle"
+          aria-pressed="true"
+        >
+          <span class="sfx-dot" aria-hidden="true"></span>
+          <span id="sfx-toggle-label">SFX: ON</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="factory-main">
+      <!-- Center CRT Test Monitor Viewport -->
+      <section class="monitor-unit" aria-label="試験ラインモニター">
+        <div class="monitor-header">
+          <div class="monitor-meta">
+            <span class="rec-badge" id="monitor-mode-badge">STANDBY</span>
+            <span class="monitor-line-title" id="monitor-line-title">
+              中央待機ライン // 検体No.001（無印）
+            </span>
+          </div>
+          <div class="monitor-actions">
+            <span class="specimen-tag">SPECIMEN: No.001</span>
+            <button
+              type="button"
+              id="btn-abort-test"
+              class="mini-steel-btn is-hidden"
+            >
+              工場モニターへ戻る
+            </button>
+          </div>
+        </div>
+
+        <div class="crt-bezel">
+          <div class="canvas-stage" id="canvas-stage">
+            <div id="canvas-mount" class="canvas-mount"></div>
+
+            <!-- In-Monitor Result Report Modal -->
+            <div
+              id="result-overlay"
+              class="result-overlay is-hidden"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="result-heading"
+            >
+              <div class="result-panel">
+                <div class="result-header">
+                  <span class="result-kicker" id="result-line-code">LINE-01</span>
+                  <h2 id="result-heading" class="result-heading">
+                    試験結果レポート
+                  </h2>
+                  <span id="result-pass-badge" class="pass-badge">PASS</span>
+                </div>
+
+                <div class="result-metrics">
+                  <div class="metric-box">
+                    <span class="metric-label">耐久回数</span>
+                    <span class="metric-val" id="res-score">00</span>
+                  </div>
+                  <div class="metric-box">
+                    <span class="metric-label">自己ベスト</span>
+                    <span class="metric-val" id="res-best">00</span>
+                    <span id="res-new-record" class="new-record-tag is-hidden">NEW</span>
+                  </div>
+                  <div class="metric-box">
+                    <span class="metric-label">復元率</span>
+                    <span class="metric-val metric-green" id="res-recovery">99.8%</span>
+                  </div>
+                </div>
+
+                <p class="result-comment" id="res-comment">
+                  検体No.001（無印）、弾力正常。
+                </p>
+
+                <div class="result-buttons">
+                  <button
+                    type="button"
+                    id="btn-retry"
+                    class="btn-primary-yellow"
+                  >
+                    再試験（即リトライ）
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-return-portal"
+                    class="btn-secondary-steel"
+                  >
+                    工場モニターへ戻る
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Deadpan AI System Log Strip -->
+        <div class="ai-console" aria-live="polite">
+          <span class="ai-prompt">AI_SYS&gt;</span>
+          <span id="ai-status-text" class="ai-status-text">
+            検体No.001（無印）、弾力正常。待機ライン稼働中。
+          </span>
+          <span class="ai-cursor" aria-hidden="true">_</span>
+        </div>
+
+        <div id="game-controls-hint" class="controls-hint is-hidden">
+          <span class="key-cap">CLICK / TAP</span>
+          <span class="key-cap">SPACE</span>
+          <span class="key-cap">Z</span>
+          <span class="hint-text">着弾スレスレのタイミングで入力して変形回避</span>
+        </div>
+      </section>
+
+      <!-- Portal Dispatch & Test Line Directory -->
+      <section id="portal-deck" class="portal-deck" aria-label="自動搬送および試験ライン一覧">
+        <div class="dispatch-bar">
+          <div class="dispatch-info">
+            <span class="dispatch-kicker">PHYSICAL-AI PROTOCOL</span>
+            <p class="dispatch-desc">
+              検体クリックで触診テスト可能。自動搬送または各ライン選択で限界試験を開始します。
+            </p>
+          </div>
+          <button
+            type="button"
+            id="btn-auto-dispatch"
+            class="btn-dispatch"
+          >
+            [ 自動搬送（ランダム試験開始） ]
+          </button>
+        </div>
+
+        <div class="section-label-row">
+          <h2 class="section-heading">TEST LINE DIRECTORY // 試験ライン一覧</h2>
+          <span class="section-sub">REGISTRY v1.0</span>
+        </div>
+
+        <div id="line-cards-grid" class="line-cards-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- PixiJS v7 CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/pixi.js@7.4.2/dist/pixi.min.js"></script>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
