@@ -10,7 +10,7 @@
  */
 
 import { MochiActor } from '../core/mochi.js?v=2';
-import { LOGICAL_WIDTH } from '../core/renderer.js';
+import { LOGICAL_WIDTH } from '../core/renderer.js?v=3';
 
 export const LINE01_META = {
   id: 'line01',
@@ -91,6 +91,8 @@ export class Line01PressGame {
     this.sameDodgeStreak = 0;
     this.hitstopTimer = 0;
     this.failReason = null; // 'early' | 'late'
+    this.elapsedTime = 0;
+    this.overloadAnnounced = false;
 
     // Visual pulse states
     this.lampMode = 'idle'; // 'idle' | 'warn' | 'danger' | 'pass' | 'fail'
@@ -125,38 +127,44 @@ export class Line01PressGame {
     this.mochi = new MochiActor(LOGICAL_WIDTH / 2, BELT_Y);
     this.renderer.layers.actor.addChild(this.mochi.container);
 
-    // Crisp in-canvas pixel HUD overlay (score counter & floating callout)
+    // Crisp 3x high-legibility HUD overlay (score, timer, speed & floating callout)
     this.hudContainer = new PIXI.Container();
     this.renderer.layers.fx.addChild(this.hudContainer);
 
-    this.scoreText = new PIXI.Text('COUNT 00', {
-      fontFamily: '"DotGothic16", "Share Tech Mono", monospace',
-      fontSize: 10,
-      fill: 0x38e54d,
-      letterSpacing: 1,
-    });
-    this.scoreText.x = 24;
-    this.scoreText.y = 18;
-    this.hudContainer.addChild(this.scoreText);
-
-    this.speedText = new PIXI.Text('SPD 1.0x', {
-      fontFamily: '"DotGothic16", "Share Tech Mono", monospace',
-      fontSize: 9,
-      fill: 0xf4b41b,
-      letterSpacing: 1,
-    });
-    this.speedText.anchor.set(1, 0);
-    this.speedText.x = LOGICAL_WIDTH - 24;
-    this.speedText.y = 18;
-    this.hudContainer.addChild(this.speedText);
-
-    this.calloutLabel = new PIXI.Text('', {
-      fontFamily: '"DotGothic16", "Share Tech Mono", monospace',
+    this.scoreText = this.renderer.createHudText('COUNT 00', {
       fontSize: 11,
       fill: 0x38e54d,
-      stroke: 0x101319,
-      strokeThickness: 3,
-      letterSpacing: 1,
+      letterSpacing: 0.8,
+    });
+    this.scoreText.x = 22;
+    this.scoreText.y = 16;
+    this.hudContainer.addChild(this.scoreText);
+
+    this.timerText = this.renderer.createHudText('00.0s', {
+      fontSize: 9,
+      fill: 0xb8c6db,
+      letterSpacing: 0.6,
+    });
+    this.timerText.anchor.set(0.5, 0);
+    this.timerText.x = LOGICAL_WIDTH / 2;
+    this.timerText.y = 16;
+    this.hudContainer.addChild(this.timerText);
+
+    this.speedText = this.renderer.createHudText('SPD 1.0x', {
+      fontSize: 10,
+      fill: 0xf4b41b,
+      letterSpacing: 0.8,
+    });
+    this.speedText.anchor.set(1, 0);
+    this.speedText.x = LOGICAL_WIDTH - 22;
+    this.speedText.y = 16;
+    this.hudContainer.addChild(this.speedText);
+
+    this.calloutLabel = this.renderer.createHudText('', {
+      fontSize: 12,
+      fill: 0x38e54d,
+      strokeThickness: 3.2,
+      letterSpacing: 0.8,
     });
     this.calloutLabel.anchor.set(0.5, 0.5);
     this.calloutLabel.x = LOGICAL_WIDTH / 2;
@@ -192,27 +200,30 @@ export class Line01PressGame {
 
   _updateHudCounters() {
     this.scoreText.text = `COUNT ${String(this.score).padStart(2, '0')}`;
-    const spdRatio = (this._computeDropSpeed(this.score) / 205).toFixed(1);
+    const spdRatio = (this._computeDropSpeed(this.score) / 210).toFixed(1);
     this.speedText.text = `SPD ${spdRatio}x`;
   }
 
   _computeDropSpeed(score) {
-    // Smooth escalation curve: starts crisp at 205 px/s, ramps steadily to ~425 px/s
-    return Math.min(425, 205 + score * 16 + Math.min(score, 8) * 4);
+    // Fair opening through PASS (score 5), then accelerates steeply into 45s OVERLOAD climax
+    const overload = Math.max(0, (this.elapsedTime - 25) / 15);
+    return Math.min(920, 210 + score * 20 + Math.max(0, score - 5) * 14 + overload * overload * 340);
   }
 
   _beginNextCycle() {
     this.phase = 'WAIT';
-    // Waiting cadence tightens slightly with score, plus slight randomization for tension
-    const baseWait = Math.max(0.28, 0.72 - this.score * 0.028);
-    this.phaseTimer = baseWait + Math.random() * 0.34;
+    const overload = Math.max(0, (this.elapsedTime - 25) / 15);
+    // Cadence tightens rapidly after PASS so late-game becomes blistering rapid-fire
+    const baseWait = Math.max(0.06, 0.62 - this.score * 0.032 - overload * 0.14);
+    const randSpan = Math.max(0.07, 0.30 - this.score * 0.012 - overload * 0.08);
+    this.phaseTimer = baseWait + Math.random() * randSpan;
     this.pressY = PRESS_REST_Y;
     this.lampMode = 'idle';
     this.sensorActive = false;
 
     // Decide whether this cycle includes a "寸止めフェイント" (3+ consecutive successes)
     if (this.score >= 3 && this.consecutiveFeints < 2) {
-      const feintProb = Math.min(0.52, 0.36 + (this.score - 3) * 0.025);
+      const feintProb = Math.min(0.58, 0.38 + (this.score - 3) * 0.028);
       this.isFeintCycle = Math.random() < feintProb;
     } else {
       this.isFeintCycle = false;
@@ -226,28 +237,30 @@ export class Line01PressGame {
 
   _enterWarning() {
     this.phase = 'WARNING';
-    // Brief clear telegraph before press drops
-    this.phaseTimer = Math.max(0.24, 0.40 - this.score * 0.011);
+    const overload = Math.max(0, (this.elapsedTime - 25) / 15);
+    // Warning telegraph shortens dramatically past 25s
+    this.phaseTimer = Math.max(0.11, 0.38 - this.score * 0.014 - overload * 0.10);
     this.lampMode = 'warn';
     this.lampBlink = 0;
-    this.audio.playWarningAlert(1.0 + Math.min(0.22, this.score * 0.015));
-    this._setStatus('WARNING // 圧縮開始。着弾スレスレデ回避セヨ。');
+    this.audio.playWarningAlert(1.0 + Math.min(0.38, this.score * 0.018 + overload * 0.15));
+    if (!this.overloadAnnounced) {
+      this._setStatus('WARNING // 圧縮開始。着弾スレスレデ回避セヨ。');
+    }
   }
 
   _enterRealDrop(fromFeint = false) {
     this.phase = 'DROP';
     this.lampMode = 'danger';
     const rawSpeed = this._computeDropSpeed(this.score);
-    // Post-feint starts lower (y=74), so slightly moderate speed to keep reaction window crisp & fair
-    this.dropSpeed = fromFeint ? rawSpeed * 0.82 : rawSpeed;
+    const overload = Math.max(0, (this.elapsedTime - 25) / 15);
+    this.dropSpeed = fromFeint ? rawSpeed * 0.84 : rawSpeed;
 
-    // Compute fair time-based dodge window (0.215s at streak 0 -> 0.155s at high streaks)
-    const dodgeWindowSec = Math.max(0.155, 0.215 - this.score * 0.0038);
-    const minWindowPx = 38;
+    // Fair window up to PASS (~0.19s -> 0.15s), tightening sharply into OVERLOAD (~0.06s by 42s)
+    const dodgeWindowSec = Math.max(0.055, 0.205 - this.score * 0.0055 - overload * 0.055);
+    const minWindowPx = Math.max(22, 36 - overload * 12);
     const windowPx = Math.max(minWindowPx, this.dropSpeed * dodgeWindowSec);
-    // Never let threshold start above feint resting height when dropping from feint
     const upperBound = fromFeint ? PRESS_FEINT_Y + 10 : PRESS_REST_Y + 34;
-    this.dodgeThresholdY = Math.max(upperBound, Math.min(98, PRESS_IMPACT_Y - windowPx));
+    this.dodgeThresholdY = Math.max(upperBound, Math.min(104, PRESS_IMPACT_Y - windowPx));
   }
 
   /**
@@ -424,6 +437,31 @@ export class Line01PressGame {
     this.lampBlink += dt * 14;
     this.mochi.update(dt);
 
+    // Advance active endurance clock & OVERLOAD HUD state
+    const isActivePhase =
+      this.phase !== 'INTRO' &&
+      this.phase !== 'CRUSHED_HOLD' &&
+      this.phase !== 'CRUSHED_LIFT' &&
+      this.phase !== 'FINISHED';
+    if (isActivePhase) {
+      this.elapsedTime += dt;
+      if (this.elapsedTime >= 25 && !this.overloadAnnounced) {
+        this.overloadAnnounced = true;
+        this.audio.playWarningAlert(1.35);
+        this.renderer.shake(3.0, 0.20);
+        this._showCallout('OVERLOAD // 超臨界加圧！', 0xff5252, 0.85, 62);
+        this._setStatus('警告：油圧リミッター解除。超臨界加圧モードへ移行。');
+      }
+      if (this.overloadAnnounced) {
+        this.timerText.text = `OVERLOAD ${this.elapsedTime.toFixed(1)}s`;
+        this.timerText.style.fill = Math.sin(this.lampBlink) > 0 ? 0xff5252 : 0xf4b41b;
+      } else {
+        this.timerText.text = `${this.elapsedTime.toFixed(1)}s`;
+        this.timerText.style.fill = this.elapsedTime >= 15 ? 0xf4b41b : 0xb8c6db;
+      }
+      this._updateHudCounters();
+    }
+
     // Floating callout animation
     if (this.calloutTimer > 0) {
       this.calloutTimer -= dt;
@@ -473,12 +511,15 @@ export class Line01PressGame {
         if (this.pressY >= PRESS_FEINT_Y) {
           this.pressY = PRESS_FEINT_Y;
           this.phase = 'FEINT_HOLD';
-          this.phaseTimer = 0.26 + Math.random() * 0.18;
+          const overload = Math.max(0, (this.elapsedTime - 25) / 15);
+          this.phaseTimer = Math.max(0.12, 0.24 - overload * 0.09) + Math.random() * 0.14;
           this.lampMode = 'warn';
           this.audio.playPneumaticBrake();
           this.renderer.shake(1.8, 0.10);
           this.renderer.emitSteam(LOGICAL_WIDTH / 2, PRESS_FEINT_Y - 14, 7, 0xb6c4d6);
-          this._setStatus('油圧ブレーキ一時停止...（寸止めフェイント）');
+          if (!this.overloadAnnounced) {
+            this._setStatus('油圧ブレーキ一時停止...（寸止めフェイント）');
+          }
         }
         break;
       }
@@ -490,9 +531,12 @@ export class Line01PressGame {
         if (this.phaseTimer <= 0) {
           this.pressY = PRESS_FEINT_Y;
           this.phase = 'FEINT_REWARN';
-          this.phaseTimer = 0.14;
-          this.audio.playWarningAlert(1.22);
-          this._setStatus('WARNING // 再加圧！');
+          const overload = Math.max(0, (this.elapsedTime - 25) / 15);
+          this.phaseTimer = Math.max(0.07, 0.13 - overload * 0.04);
+          this.audio.playWarningAlert(1.22 + overload * 0.18);
+          if (!this.overloadAnnounced) {
+            this._setStatus('WARNING // 再加圧！');
+          }
         }
         break;
       }
@@ -533,7 +577,8 @@ export class Line01PressGame {
       }
 
       case 'RETRACT': {
-        const retractSpeed = 240 + Math.min(120, this.score * 8);
+        const overload = Math.max(0, (this.elapsedTime - 25) / 15);
+        const retractSpeed = 260 + Math.min(260, this.score * 14 + overload * 160);
         this.pressY -= retractSpeed * dt;
         if (this.pressY <= PRESS_REST_Y) {
           this.pressY = PRESS_REST_Y;

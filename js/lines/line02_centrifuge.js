@@ -12,7 +12,7 @@
  */
 
 import { MochiActor } from '../core/mochi.js?v=2';
-import { LOGICAL_WIDTH } from '../core/renderer.js';
+import { LOGICAL_WIDTH } from '../core/renderer.js?v=3';
 
 export const LINE02_META = {
   id: 'line02',
@@ -117,9 +117,13 @@ export class Line02CentrifugeGame {
     this.rotorAngle = 0;
     this.rpm = 1200;
 
+    // 45-second escalating endurance clock
+    this.elapsedTime = 0;
+    this.overloadAnnounced = false;
+
     // Dynamic centrifugal surge / air-brake events
     this.eventMode = 'NONE'; // NONE | WARN_SURGE | SURGE | WARN_BRAKE | BRAKE
-    this.eventTimer = 3.2;
+    this.eventTimer = 2.8;
     this.lampBlink = 0;
 
     // Torn halves physics state (used on tear failure)
@@ -160,51 +164,55 @@ export class Line02CentrifugeGame {
     this.centrifugeFxGfx.blendMode = PIXI.BLEND_MODES.ADD;
     this.renderer.layers.fx.addChild(this.centrifugeFxGfx);
 
-    // In-canvas pixel HUD
+    // Crisp 3x high-legibility in-canvas HUD
     this.hudContainer = new PIXI.Container();
     this.renderer.layers.fx.addChild(this.hudContainer);
 
-    this.scoreText = new PIXI.Text('SCORE 00', {
-      fontFamily: '"DotGothic16", "Share Tech Mono", monospace',
-      fontSize: 10,
+    this.scoreText = this.renderer.createHudText('SCORE 00', {
+      fontSize: 11,
       fill: 0x38e54d,
-      letterSpacing: 1,
+      letterSpacing: 0.8,
     });
-    this.scoreText.x = 24;
-    this.scoreText.y = 18;
+    this.scoreText.x = 22;
+    this.scoreText.y = 16;
     this.hudContainer.addChild(this.scoreText);
 
-    this.rpmText = new PIXI.Text('1200 RPM', {
-      fontFamily: '"DotGothic16", "Share Tech Mono", monospace',
+    this.timerText = this.renderer.createHudText('00.0s', {
       fontSize: 9,
+      fill: 0xb8c6db,
+      letterSpacing: 0.6,
+    });
+    this.timerText.anchor.set(0.5, 0);
+    this.timerText.x = DRUM_CX;
+    this.timerText.y = 16;
+    this.hudContainer.addChild(this.timerText);
+
+    this.rpmText = this.renderer.createHudText('1200 RPM', {
+      fontSize: 10,
       fill: 0xf4b41b,
-      letterSpacing: 1,
+      letterSpacing: 0.8,
     });
     this.rpmText.anchor.set(1, 0);
-    this.rpmText.x = LOGICAL_WIDTH - 24;
-    this.rpmText.y = 18;
+    this.rpmText.x = LOGICAL_WIDTH - 22;
+    this.rpmText.y = 16;
     this.hudContainer.addChild(this.rpmText);
 
-    this.zoneBadge = new PIXI.Text('HOLD: 収縮 / RELEASE: 伸長', {
-      fontFamily: '"DotGothic16", "Share Tech Mono", monospace',
-      fontSize: 8,
-      fill: 0x8e9bb2,
-      stroke: 0x101319,
-      strokeThickness: 2,
+    this.zoneBadge = this.renderer.createHudText('HOLD: 収縮 / RELEASE: 伸長', {
+      fontSize: 9.5,
+      fill: 0xc2cfe0,
+      strokeThickness: 3,
       letterSpacing: 0.5,
     });
     this.zoneBadge.anchor.set(0.5, 0);
     this.zoneBadge.x = LOGICAL_WIDTH / 2;
-    this.zoneBadge.y = 138;
+    this.zoneBadge.y = 136;
     this.hudContainer.addChild(this.zoneBadge);
 
-    this.calloutLabel = new PIXI.Text('', {
-      fontFamily: '"DotGothic16", "Share Tech Mono", monospace',
-      fontSize: 11,
+    this.calloutLabel = this.renderer.createHudText('', {
+      fontSize: 12,
       fill: 0x38e54d,
-      stroke: 0x101319,
-      strokeThickness: 3,
-      letterSpacing: 1,
+      strokeThickness: 3.2,
+      letterSpacing: 0.8,
     });
     this.calloutLabel.anchor.set(0.5, 0.5);
     this.calloutLabel.x = DRUM_CX;
@@ -254,9 +262,11 @@ export class Line02CentrifugeGame {
   }
 
   _computeTargetRpm() {
-    const base = 1200 + Math.min(2600, this.score * 170);
-    if (this.eventMode === 'SURGE') return Math.round(base * 1.42);
-    if (this.eventMode === 'BRAKE') return Math.round(base * 0.42);
+    const prog = Math.min(1.4, this.elapsedTime / 40);
+    const overload = Math.max(0, (this.elapsedTime - 26) / 14);
+    const base = 1300 + prog * 3400 + overload * overload * 2800;
+    if (this.eventMode === 'SURGE') return Math.round(base * 1.48);
+    if (this.eventMode === 'BRAKE') return Math.round(base * 0.34);
     return Math.round(base);
   }
 
@@ -326,7 +336,7 @@ export class Line02CentrifugeGame {
     this.phase = 'FINISHED';
     const record = this.state.recordTestResult(LINE02_META.id, this.score, LINE02_META.passThreshold);
     const report = evaluateLine02Report(this.score, this.failReason);
-    this._setStatus(`試験終了：復元率${report.recoveryRate}（維持スコア ${this.score} PT）`);
+    this._setStatus(`試験終了：復元率${report.recoveryRate}（維持スコア ${this.score} PT / ${this.elapsedTime.toFixed(1)}秒）`);
 
     if (this.onFinish) {
       this.onFinish({
@@ -344,49 +354,56 @@ export class Line02CentrifugeGame {
   }
 
   _updateEvents(dt) {
-    if (this.score < 2 && this.eventMode === 'NONE') return;
+    if (this.elapsedTime < 2.6 && this.eventMode === 'NONE') return;
+
+    const prog = Math.min(1, this.elapsedTime / 40);
+    const overload = Math.max(0, (this.elapsedTime - 26) / 14);
 
     this.eventTimer -= dt;
     if (this.eventTimer > 0) return;
 
     switch (this.eventMode) {
       case 'NONE': {
-        // Choose between TURBO SURGE (60%) and AIR BRAKE (40%)
-        const isSurge = Math.random() < 0.6;
+        // Alternate unpredictable TURBO SURGE and AIR BRAKE pulses
+        const isSurge = Math.random() < 0.56;
+        const warnDur = Math.max(0.32, 0.60 - prog * 0.22 - overload * 0.08);
         if (isSurge) {
           this.eventMode = 'WARN_SURGE';
-          this.eventTimer = 0.65;
-          this.audio.playWarningAlert(1.12);
-          this._showCallout('WARNING // 遠心加速パルス！', 0xf4b41b, 0.65, 36);
+          this.eventTimer = warnDur;
+          this.audio.playWarningAlert(1.12 + prog * 0.25);
+          this._showCallout('WARNING // 遠心加速！', 0xf4b41b, warnDur + 0.15, 36);
           this._setStatus('WARNING // 遠心加速パルス発生！長押シデ収縮ヲ維持セヨ！');
         } else {
           this.eventMode = 'WARN_BRAKE';
-          this.eventTimer = 0.65;
+          this.eventTimer = warnDur;
           this.audio.playPneumaticBrake();
           this.audio.playWarningAlert(0.86);
-          this._showCallout('BRAKE // 急制動パルス！', 0x5cc8ff, 0.65, 36);
+          this._showCallout('BRAKE // 急制動！', 0x5cc8ff, warnDur + 0.15, 36);
           this._setStatus('WARNING // 急制動パルス発生！離シテ過収縮ヲ防ゲ！');
         }
         break;
       }
       case 'WARN_SURGE': {
         this.eventMode = 'SURGE';
-        this.eventTimer = 1.05 + Math.random() * 0.35;
-        this.renderer.shake(2.2, 0.14);
+        this.eventTimer = Math.max(0.65, 1.05 - prog * 0.25) + Math.random() * 0.25;
+        this.renderer.shake(2.6 + overload * 1.8, 0.15);
         break;
       }
       case 'WARN_BRAKE': {
         this.eventMode = 'BRAKE';
-        this.eventTimer = 0.95 + Math.random() * 0.30;
+        this.eventTimer = Math.max(0.55, 0.90 - prog * 0.22) + Math.random() * 0.22;
         this.audio.playPneumaticBrake();
-        this.renderer.emitSteam(DRUM_CX, DRUM_CY - 44, 6, 0xb8c8dc);
+        this.renderer.emitSteam(DRUM_CX, DRUM_CY - 42, 6, 0xb8c8dc);
         break;
       }
       case 'SURGE':
       case 'BRAKE': {
         this.eventMode = 'NONE';
-        this.eventTimer = Math.max(2.1, 3.8 - this.score * 0.09) + Math.random() * 1.1;
-        this._setStatus('遠心ドラム定常運転復帰。緑ゾーン維持ヲ継続セヨ。');
+        const restBase = Math.max(0.45, 2.3 - prog * 1.5 - overload * 0.45);
+        this.eventTimer = restBase + Math.random() * Math.max(0.25, 0.75 - prog * 0.4);
+        if (!this.overloadAnnounced) {
+          this._setStatus('遠心ドラム定常運転復帰。緑ゾーン維持ヲ継続セヨ。');
+        }
         break;
       }
     }
@@ -410,7 +427,7 @@ export class Line02CentrifugeGame {
 
     if (this.phase === 'INTRO') {
       this.phaseTimer -= dt;
-      this.rpm += (1200 - this.rpm) * Math.min(1, dt * 6);
+      this.rpm += (1300 - this.rpm) * Math.min(1, dt * 6);
       this.rotorAngle += (this.rpm / 600) * dt;
       this.mochi.setCustomStretch(1.25, 0.80, 180, 14);
       this.mochi.update(dt);
@@ -419,35 +436,68 @@ export class Line02CentrifugeGame {
         this._setStatus('遠心試験開始。長押シデ収縮、離スト伸長。緑ゾーンヲ維持セヨ。');
       }
     } else if (this.phase === 'ACTIVE') {
+      this.elapsedTime += dt;
+      const prog = Math.min(1.0, this.elapsedTime / 42);
+      const overload = Math.max(0, (this.elapsedTime - 26) / 14); // 0 until 26s, 1.0 at 40s, >1.3 at 45s
+
+      // Announce OVERLOAD climax phase at 26s
+      if (this.elapsedTime >= 26 && !this.overloadAnnounced) {
+        this.overloadAnnounced = true;
+        this.audio.playWarningAlert(1.35);
+        this.renderer.shake(3.5, 0.22);
+        this._showCallout('OVERLOAD // 限界突破！', 0xff5252, 0.9, 36);
+        this._setStatus('警告：遠心限界突破。物理試験強度ヲ超臨界モードへ移行。');
+      }
+
+      // Update live survival timer HUD
+      if (this.overloadAnnounced) {
+        this.timerText.text = `OVERLOAD ${this.elapsedTime.toFixed(1)}s`;
+        this.timerText.style.fill = Math.sin(this.lampBlink) > 0 ? 0xff5252 : 0xf4b41b;
+      } else {
+        this.timerText.text = `${this.elapsedTime.toFixed(1)}s`;
+        this.timerText.style.fill = this.elapsedTime >= 16 ? 0xf4b41b : 0xb8c6db;
+      }
+
       this._updateEvents(dt);
 
       // Smoothly ramp RPM display & spin rate
       const targetRpm = this._computeTargetRpm();
-      this.rpm += (targetRpm - this.rpm) * Math.min(1, dt * 5.5);
-      this.rotorAngle += (this.rpm / 380) * dt;
+      this.rpm += (targetRpm - this.rpm) * Math.min(1, dt * 6.0);
+      this.rotorAngle += (this.rpm / 360) * dt;
       this.rpmText.text = `${Math.round(this.rpm)} RPM`;
 
-      // Gradually narrow & gently oscillate target zone as score progresses
-      this._zoneHalfWidth = Math.max(11.5, 17.0 - this.score * 0.32);
-      const driftAmp = this.score >= 5 ? Math.min(10, (this.score - 4) * 1.3) : 0;
-      const center = 64 + Math.sin(this.lampBlink * 0.085) * driftAmp;
-      this.zoneMin = Math.max(38, center - this._zoneHalfWidth);
-      this.zoneMax = Math.min(86, center + this._zoneHalfWidth);
+      // Target zone progressively narrows and oscillates faster as 45s climax approaches
+      this._zoneHalfWidth = Math.max(5.5, 15.5 - prog * 8.5 - overload * 2.5);
+      const driftAmp = this.elapsedTime >= 6 ? Math.min(18, (this.elapsedTime - 6) * 0.52 + overload * 6) : 0;
+      const driftFreq = 0.85 + prog * 1.4 + overload * 1.1;
+      const center = 65 + Math.sin(this.elapsedTime * driftFreq) * driftAmp;
+      this.zoneMin = Math.max(30, center - this._zoneHalfWidth);
+      this.zoneMax = Math.min(89, center + this._zoneHalfWidth);
 
-      // Centrifugal outward pull vs player contraction force
-      let outwardAccel = 74 + Math.min(68, this.score * 4.4);
+      // Centrifugal outward pull vs player contraction force (tuned so runs peak & end <= ~45s)
+      let outwardAccel = 96 + prog * 140 + overload * overload * 210;
       if (this.eventMode === 'SURGE') {
-        outwardAccel += 56;
+        outwardAccel += 92 + prog * 78 + overload * 95;
       } else if (this.eventMode === 'BRAKE') {
-        outwardAccel *= 0.22;
+        outwardAccel *= 0.14;
       }
 
-      const holdAccel = this.isHolding ? -(162 + Math.min(34, this.score * 2.0)) : 0;
-      const netAccel = outwardAccel + holdAccel;
+      // Compound turbulent G-force gusts starting from 7s and spiking violently during OVERLOAD (26s-45s)
+      let gustAccel = 0;
+      if (this.elapsedTime >= 7) {
+        const gustAmp = (this.elapsedTime - 7) * 5.2 + overload * overload * 240;
+        gustAccel =
+          Math.sin(this.elapsedTime * (2.7 + prog * 3.8)) * gustAmp * 0.62 +
+          Math.sin(this.elapsedTime * (6.3 + prog * 5.2)) * gustAmp * 0.38;
+      }
+
+      const holdAccel = this.isHolding ? -(212 + prog * 185 + overload * 135) : 0;
+      const netAccel = outwardAccel + gustAccel + holdAccel;
 
       this.tensionVel += netAccel * dt;
-      // Chewy elastic damping for crisp tactile control
-      this.tensionVel *= Math.exp(-3.6 * dt);
+      // Slightly looser damping at high speed makes extreme G-forces whip the needle sharply
+      const damp = Math.max(1.85, 3.3 - prog * 1.1 - overload * 0.35);
+      this.tensionVel *= Math.exp(-damp * dt);
       this.tension += this.tensionVel * dt;
 
       // Map tension (0..100) to hilarious elastic mochi stretch with volume conservation
@@ -456,8 +506,8 @@ export class Line02CentrifugeGame {
       const targetScaleY = Math.max(0.24, 1.0 / Math.pow(targetScaleX, 0.82));
       this.mochi.setCustomStretch(targetScaleX, targetScaleY, 210, 12.5);
 
-      // Subtle high-G vibration jitter on mochi position when tension is high
-      const jitter = tNorm > 0.72 ? (tNorm - 0.72) * 5.5 : 0;
+      // Subtle high-G vibration jitter on mochi position when tension is high or in OVERLOAD
+      const jitter = (tNorm > 0.70 ? (tNorm - 0.70) * 6.0 : 0) + overload * 1.8;
       this.mochi.x = DRUM_CX + Math.round((Math.random() * 2 - 1) * jitter);
       this.mochi.y = DRUM_CY + Math.round((this.mochi.baseHeight * this.mochi.scaleY) * 0.5);
       this.mochi.update(dt);
@@ -465,7 +515,7 @@ export class Line02CentrifugeGame {
       // Check green sweet-spot harvest
       const inZone = this.tension >= this.zoneMin && this.tension <= this.zoneMax;
       if (inZone) {
-        this.harvestProgress += dt * 1.05; // ~0.95s per point
+        this.harvestProgress += dt * 1.12; // ~0.89s per point (PASS 10PT achievable ~11-15s)
         this._sparkCooldown -= dt;
         if (this._sparkCooldown <= 0) {
           this._sparkCooldown = 0.16;
@@ -493,20 +543,20 @@ export class Line02CentrifugeGame {
           });
           this._showCallout('+1 PT // 張力安定', 0x38e54d, 0.42, 40);
 
-          if (this.eventMode === 'NONE') {
+          if (this.eventMode === 'NONE' && !this.overloadAnnounced) {
             const msgFn = HARVEST_AI_LOGS[this.score % HARVEST_AI_LOGS.length];
             this._setStatus(msgFn(this.score, Math.round(this.rpm)));
           }
         }
       } else {
-        // Gentle decay when outside target zone
-        this.harvestProgress = Math.max(0, this.harvestProgress - dt * 0.45);
+        // Decay when outside target zone
+        this.harvestProgress = Math.max(0, this.harvestProgress - dt * 0.55);
       }
 
-      // Tension danger creak sound near breaking edge (> 85%)
+      // Tension danger creak sound near breaking edge (> 84%)
       this._creakCooldown -= dt;
-      if (this.tension > 85 && this._creakCooldown <= 0) {
-        this._creakCooldown = 0.22;
+      if (this.tension > 84 && this._creakCooldown <= 0) {
+        this._creakCooldown = 0.20;
         this.audio.playTensionCreak((this.tension - 80) / 20);
       }
 
@@ -852,6 +902,7 @@ export class Line02CentrifugeGame {
       const startA = this.rotorAngle * 1.6 + i * ((Math.PI * 2) / 3);
       const r = 34 + i * 4;
       g.lineStyle(1, arcColor, 0.22 + intensity * 0.45);
+      g.moveTo(DRUM_CX + Math.cos(startA) * r, DRUM_CY + Math.sin(startA) * r);
       g.arc(DRUM_CX, DRUM_CY, r, startA, startA + 0.65);
       g.lineStyle(0);
     }

@@ -3,8 +3,8 @@
  * Adding future test lines only requires registering a new entry here.
  */
 
-import { LINE01_META, Line01PressGame } from './line01_press.js?v=2';
-import { LINE02_META, Line02CentrifugeGame } from './line02_centrifuge.js?v=2';
+import { LINE01_META, Line01PressGame } from './line01_press.js?v=3';
+import { LINE02_META, Line02CentrifugeGame } from './line02_centrifuge.js?v=3';
 
 export const TEST_LINES = [
   {

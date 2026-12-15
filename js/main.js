@@ -5,9 +5,9 @@
 
 import { factoryState } from './core/state.js';
 import { audioEngine } from './core/audio.js?v=2';
-import { FactoryRenderer, LOGICAL_WIDTH } from './core/renderer.js';
+import { FactoryRenderer, LOGICAL_WIDTH } from './core/renderer.js?v=3';
 import { MochiActor } from './core/mochi.js?v=2';
-import { TEST_LINES, getLineById, pickRandomPlayableLine } from './lines/registry.js?v=2';
+import { TEST_LINES, getLineById, pickRandomPlayableLine } from './lines/registry.js?v=3';
 
 const POKE_AI_LOGS = [
   '物理接触検知：検体No.001（無印）、弾力正常。',
@@ -56,16 +56,15 @@ class PortalStandbyScene {
     this.mochi = new MochiActor(LOGICAL_WIDTH / 2, 138);
     this.renderer.layers.actor.addChild(this.mochi.container);
 
-    // Subtle crisp pixel label hovering on the upper rail
-    this.standbyTag = new PIXI.Text('STANDBY // CLICK MOCHI', {
-      fontFamily: '"DotGothic16", "Share Tech Mono", monospace',
-      fontSize: 8,
+    // Crisp high-legibility status label hovering on the upper rail
+    this.standbyTag = this.renderer.createHudText('STANDBY // お餅をクリックで触診', {
+      fontSize: 9,
       fill: 0x38e54d,
-      letterSpacing: 1,
+      letterSpacing: 0.6,
     });
-    this.standbyTag.alpha = 0.65;
-    this.standbyTag.x = 24;
-    this.standbyTag.y = 18;
+    this.standbyTag.alpha = 0.92;
+    this.standbyTag.x = 22;
+    this.standbyTag.y = 17;
     this.renderer.layers.fx.addChild(this.standbyTag);
 
     this._drawArm();

@@ -13,6 +13,7 @@
 
 export const LOGICAL_WIDTH = 320;
 export const LOGICAL_HEIGHT = 180;
+export const RENDER_SCALE = 3; // 960x540 crisp WebGL backing buffer over 320x180 logical pixel space
 
 const CRT_VERTEX_SHADER = `
 attribute vec2 aVertexPosition;
@@ -47,21 +48,17 @@ uniform float uFlash;
 void main(void) {
   vec4 color = texture2D(uSampler, vTextureCoord);
 
-  // Subtle 180-line CRT scanline modulation aligned to exact integer logical rows
-  float rowMod = mod(floor(vLogicalPos.y), 2.0);
-  float scanline = mix(1.0, 0.90, rowMod);
+  // Delicate 180-line PVM-style CRT scanline (1/3 sub-row gap per logical row so HUD text stays razor-sharp)
+  float scanGap = step(0.67, fract(vLogicalPos.y));
+  float scanline = mix(1.0, 0.93, scanGap);
 
-  // Subtle horizontal pixel mask texture
-  float colMod = mod(floor(vLogicalPos.x), 3.0);
-  float subpixel = 0.985 + 0.015 * step(1.5, colMod);
-
-  // Four-corner CRT vignette
+  // Subtle four-corner CRT vignette
   vec2 centered = vNormUv - 0.5;
   float distSq = dot(centered, centered);
-  float vignette = clamp(1.0 - distSq * 0.88, 0.65, 1.0);
+  float vignette = clamp(1.0 - distSq * 0.72, 0.72, 1.0);
 
   // Apply scanlines, vignette, and impact flash boost
-  vec3 finalRgb = color.rgb * scanline * subpixel * vignette;
+  vec3 finalRgb = color.rgb * scanline * vignette;
   finalRgb += vec3(uFlash * 0.22, uFlash * 0.18, uFlash * 0.08);
 
   gl_FragColor = vec4(finalRgb, color.a);
@@ -88,7 +85,7 @@ export class FactoryRenderer {
       height: LOGICAL_HEIGHT,
       backgroundColor: 0x181c24,
       antialias: false,
-      resolution: 1,
+      resolution: RENDER_SCALE,
       autoDensity: false,
       preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
@@ -116,11 +113,12 @@ export class FactoryRenderer {
     this.world.addChild(this.layers.actor);
     this.world.addChild(this.layers.fx);
 
-    // Apply custom CRT scanline + corner vignette shader filter across the 320x180 viewport
+    // Apply custom CRT scanline + corner vignette shader filter at full 3x backing resolution
     this.crtFilter = new PIXI.Filter(CRT_VERTEX_SHADER, CRT_FRAGMENT_SHADER, {
       uTime: 0,
       uFlash: 0,
     });
+    this.crtFilter.resolution = RENDER_SCALE;
     this.app.stage.filterArea = new PIXI.Rectangle(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
     this.app.stage.filters = [this.crtFilter];
 
@@ -150,6 +148,25 @@ export class FactoryRenderer {
   onUpdate(fn) {
     this._updaters.add(fn);
     return () => this._updaters.delete(fn);
+  }
+
+  /**
+   * Create crisp 3x high-legibility HUD text over the 320x180 logical pixel-art scene.
+   */
+  createHudText(text, style = {}) {
+    const PIXI = window.PIXI;
+    const txt = new PIXI.Text(text, {
+      fontFamily: '"DotGothic16", "Share Tech Mono", "Hiragino Kaku Gothic ProN", sans-serif',
+      fontSize: 10,
+      fill: 0x38e54d,
+      stroke: 0x0b0e14,
+      strokeThickness: 2.5,
+      lineJoin: 'round',
+      letterSpacing: 0.6,
+      ...style,
+    });
+    txt.resolution = RENDER_SCALE;
+    return txt;
   }
 
   /**
