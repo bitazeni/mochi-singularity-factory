@@ -4,10 +4,10 @@
  */
 
 import { factoryState } from './core/state.js';
-import { audioEngine } from './core/audio.js?v=2';
+import { audioEngine } from './core/audio.js?v=4';
 import { FactoryRenderer, LOGICAL_WIDTH } from './core/renderer.js?v=3';
 import { MochiActor } from './core/mochi.js?v=2';
-import { TEST_LINES, getLineById, pickRandomPlayableLine } from './lines/registry.js?v=3';
+import { TEST_LINES, getLineById, pickRandomPlayableLine } from './lines/registry.js?v=4';
 
 const POKE_AI_LOGS = [
   '物理接触検知：検体No.001（無印）、弾力正常。',

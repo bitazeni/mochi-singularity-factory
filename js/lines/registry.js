@@ -5,6 +5,7 @@
 
 import { LINE01_META, Line01PressGame } from './line01_press.js?v=3';
 import { LINE02_META, Line02CentrifugeGame } from './line02_centrifuge.js?v=3';
+import { LINE03_META, Line03BurnerGame } from './line03_burner.js?v=4';
 
 export const TEST_LINES = [
   {
@@ -16,14 +17,8 @@ export const TEST_LINES = [
     createGame: (ctx) => new Line02CentrifugeGame(ctx),
   },
   {
-    id: 'line03',
-    code: 'LINE-03',
-    name: '超高温バーナー品質検査',
-    shortDesc: '無印品質を守るため、焼印レーザーと熱風をかわし真っ白な状態を保つ回避試験。',
-    tags: ['回避', '無印死守', '整備中'],
-    passThreshold: 15,
-    playable: false,
-    createGame: null,
+    ...LINE03_META,
+    createGame: (ctx) => new Line03BurnerGame(ctx),
   },
 ];
 

@@ -660,6 +660,183 @@ class IndustrialAudioEngine {
     oscA.stop(now + dur + 0.02);
     oscB.stop(now + dur + 0.02);
   }
+
+  /**
+   * 10. 熱風バーナー噴射音 (Bandpass pink noise thermal jet whoosh)
+   */
+  playFlameWhoosh() {
+    const ctx = this._ensureReady();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const dur = 0.24;
+    const { src, startOffset } = this._createNoiseSource(ctx);
+
+    const bpf = ctx.createBiquadFilter();
+    bpf.type = 'bandpass';
+    bpf.Q.setValueAtTime(1.6, now);
+    bpf.frequency.setValueAtTime(360, now);
+    bpf.frequency.exponentialRampToValueAtTime(980, now + 0.08);
+    bpf.frequency.exponentialRampToValueAtTime(280, now + dur);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(EPSILON, now);
+    g.gain.linearRampToValueAtTime(0.32, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(EPSILON, now + dur);
+
+    src.connect(bpf);
+    bpf.connect(g);
+    g.connect(this._masterGain);
+    src.start(now, startOffset, dur + 0.02);
+  }
+
+  /**
+   * 11. 焼印レーザー照射ロックオン音 (High-tech rising targeting sweep)
+   */
+  playLaserCharge() {
+    const ctx = this._ensureReady();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const dur = 0.16;
+
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(3200, now);
+    lpf.connect(this._masterGain);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(1480, now + dur);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(EPSILON, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(EPSILON, now + dur);
+
+    osc.connect(g);
+    g.connect(lpf);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  /**
+   * 12. 焼印レーザー発射音 (Crisp plasma beam zap + high-pass sizzle)
+   */
+  playLaserFire() {
+    const ctx = this._ensureReady();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const dur = 0.18;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(1640, now);
+    osc.frequency.exponentialRampToValueAtTime(260, now + dur);
+
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.Q.setValueAtTime(4.0, now);
+    lpf.frequency.setValueAtTime(3600, now);
+    lpf.frequency.exponentialRampToValueAtTime(640, now + dur);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(EPSILON, now);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(EPSILON, now + dur);
+
+    osc.connect(g);
+    g.connect(lpf);
+    lpf.connect(this._masterGain);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+
+    // Sizzle layer
+    const { src, startOffset } = this._createNoiseSource(ctx);
+    const hpf = ctx.createBiquadFilter();
+    hpf.type = 'highpass';
+    hpf.frequency.setValueAtTime(2400, now);
+
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(EPSILON, now);
+    ng.gain.linearRampToValueAtTime(0.20, now + 0.006);
+    ng.gain.exponentialRampToValueAtTime(EPSILON, now + 0.14);
+
+    src.connect(hpf);
+    hpf.connect(ng);
+    ng.connect(this._masterGain);
+    src.start(now, startOffset, 0.16);
+  }
+
+  /**
+   * 13. 焼印・焦げ失敗音 (Branding iron sizzle hiss + scorch thud + descending alert)
+   */
+  playLaserBrandFail() {
+    const ctx = this._ensureReady();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+
+    // Layer A: Searing sizzle hiss (high-Q bandpass + highpass pink noise)
+    const { src, startOffset } = this._createNoiseSource(ctx);
+    const bpf = ctx.createBiquadFilter();
+    bpf.type = 'bandpass';
+    bpf.Q.setValueAtTime(1.4, now);
+    bpf.frequency.setValueAtTime(3800, now);
+    bpf.frequency.exponentialRampToValueAtTime(1500, now + 0.52);
+
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(EPSILON, now);
+    ng.gain.linearRampToValueAtTime(0.68, now + 0.008);
+    ng.gain.linearRampToValueAtTime(0.36, now + 0.22);
+    ng.gain.exponentialRampToValueAtTime(EPSILON, now + 0.56);
+
+    src.connect(bpf);
+    bpf.connect(ng);
+    ng.connect(this._masterGain);
+    src.start(now, startOffset, 0.58);
+
+    // Layer B: Heavy scorch impact thump
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(160, now);
+    thump.frequency.exponentialRampToValueAtTime(42, now + 0.20);
+
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(EPSILON, now);
+    tg.gain.linearRampToValueAtTime(0.55, now + 0.005);
+    tg.gain.exponentialRampToValueAtTime(EPSILON, now + 0.22);
+
+    thump.connect(tg);
+    tg.connect(this._masterGain);
+    thump.start(now);
+    thump.stop(now + 0.24);
+
+    // Layer C: Deadpan industrial rejection buzz
+    const buzz = ctx.createOscillator();
+    buzz.type = 'sawtooth';
+    buzz.frequency.setValueAtTime(290, now + 0.04);
+    buzz.frequency.exponentialRampToValueAtTime(84, now + 0.44);
+
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.Q.setValueAtTime(5.0, now);
+    lpf.frequency.setValueAtTime(1200, now + 0.04);
+    lpf.frequency.exponentialRampToValueAtTime(220, now + 0.44);
+
+    const bg = ctx.createGain();
+    bg.gain.setValueAtTime(EPSILON, now + 0.04);
+    bg.gain.linearRampToValueAtTime(0.24, now + 0.06);
+    bg.gain.exponentialRampToValueAtTime(EPSILON, now + 0.46);
+
+    buzz.connect(bg);
+    bg.connect(lpf);
+    lpf.connect(this._masterGain);
+    buzz.start(now + 0.04);
+    buzz.stop(now + 0.48);
+  }
 }
 
 export const audioEngine = new IndustrialAudioEngine();
