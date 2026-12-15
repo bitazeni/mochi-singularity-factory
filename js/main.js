@@ -4,10 +4,10 @@
  */
 
 import { factoryState } from './core/state.js';
-import { audioEngine } from './core/audio.js';
+import { audioEngine } from './core/audio.js?v=2';
 import { FactoryRenderer, LOGICAL_WIDTH } from './core/renderer.js';
-import { MochiActor } from './core/mochi.js';
-import { TEST_LINES, getLineById, pickRandomPlayableLine } from './lines/registry.js';
+import { MochiActor } from './core/mochi.js?v=2';
+import { TEST_LINES, getLineById, pickRandomPlayableLine } from './lines/registry.js?v=2';
 
 const POKE_AI_LOGS = [
   '物理接触検知：検体No.001（無印）、弾力正常。',
@@ -230,12 +230,14 @@ class MochiFactoryApp {
       canvasMount: document.getElementById('canvas-mount'),
       aiStatusText: document.getElementById('ai-status-text'),
       controlsHint: document.getElementById('game-controls-hint'),
+      hintText: document.getElementById('hint-text'),
       portalDeck: document.getElementById('portal-deck'),
       btnAutoDispatch: document.getElementById('btn-auto-dispatch'),
       lineCardsGrid: document.getElementById('line-cards-grid'),
       resultOverlay: document.getElementById('result-overlay'),
       resultLineCode: document.getElementById('result-line-code'),
       resultPassBadge: document.getElementById('result-pass-badge'),
+      resScoreLabel: document.getElementById('res-score-label'),
       resScore: document.getElementById('res-score'),
       resBest: document.getElementById('res-best'),
       resNewRecord: document.getElementById('res-new-record'),
@@ -249,6 +251,8 @@ class MochiFactoryApp {
     this.activeScene = null;
     this.activeLineId = null;
     this._resultAcceptTime = 0;
+    this._pointerHeld = false;
+    this._keysHeld = new Set();
 
     // Sync audio preference from persisted state
     audioEngine.setEnabled(factoryState.isSfxEnabled());
@@ -263,6 +267,20 @@ class MochiFactoryApp {
 
     // Start in portal standby line
     this.enterPortal();
+  }
+
+  _syncHoldState() {
+    if (this.mode === 'game' && this.activeScene && typeof this.activeScene.handleActionHold === 'function') {
+      this.activeScene.handleActionHold(this._pointerHeld || this._keysHeld.size > 0);
+    }
+  }
+
+  _resetHoldState() {
+    this._pointerHeld = false;
+    this._keysHeld.clear();
+    if (this.activeScene && typeof this.activeScene.handleActionHold === 'function') {
+      this.activeScene.handleActionHold(false);
+    }
   }
 
   _bindEvents() {
@@ -306,7 +324,7 @@ class MochiFactoryApp {
       this.enterPortal();
     });
 
-    // Canvas pointer interactions (portal poke OR minigame 1-button input)
+    // Canvas pointer interactions (portal poke OR minigame 1-button tap/hold)
     this.renderer.canvas.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       audioEngine.unlock();
@@ -315,9 +333,22 @@ class MochiFactoryApp {
         const pt = this.renderer.clientToLogical(e.clientX, e.clientY);
         this.activeScene.handleCanvasClick(pt.x, pt.y);
       } else if (this.mode === 'game' && this.activeScene) {
-        this.activeScene.handleActionInput();
+        this._pointerHeld = true;
+        if (typeof this.activeScene.handleActionInput === 'function') {
+          this.activeScene.handleActionInput();
+        }
+        this._syncHoldState();
       }
     });
+
+    const releasePointer = () => {
+      if (!this._pointerHeld) return;
+      this._pointerHeld = false;
+      this._syncHoldState();
+    };
+    window.addEventListener('pointerup', releasePointer);
+    window.addEventListener('pointercancel', releasePointer);
+    window.addEventListener('blur', () => this._resetHoldState());
 
     // Show pointer cursor when hovering over mochi in portal standby mode
     this.renderer.canvas.addEventListener('pointermove', (e) => {
@@ -330,7 +361,7 @@ class MochiFactoryApp {
       }
     });
 
-    // Keyboard controls: Space or Z for 1-button minigame action; R/Enter for quick retry on result
+    // Keyboard controls: Space or Z for 1-button minigame tap/hold; R/Enter for quick retry on result
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
 
@@ -339,9 +370,11 @@ class MochiFactoryApp {
       if (this.mode === 'game' && isActionKey) {
         e.preventDefault();
         audioEngine.unlock();
-        if (this.activeScene) {
+        this._keysHeld.add(e.code);
+        if (this.activeScene && typeof this.activeScene.handleActionInput === 'function') {
           this.activeScene.handleActionInput();
         }
+        this._syncHoldState();
         return;
       }
 
@@ -357,6 +390,12 @@ class MochiFactoryApp {
         }
       }
     });
+
+    window.addEventListener('keyup', (e) => {
+      if (this._keysHeld.delete(e.code)) {
+        this._syncHoldState();
+      }
+    });
   }
 
   _setStatusText(text) {
@@ -364,6 +403,7 @@ class MochiFactoryApp {
   }
 
   _destroyActiveScene() {
+    this._resetHoldState();
     if (this.activeScene && typeof this.activeScene.destroy === 'function') {
       this.activeScene.destroy();
     }
@@ -405,6 +445,10 @@ class MochiFactoryApp {
     this.dom.controlsHint.classList.remove('is-hidden');
     this.dom.portalDeck.classList.add('is-hidden');
 
+    if (this.dom.hintText && lineDef.controlsHint) {
+      this.dom.hintText.textContent = lineDef.controlsHint;
+    }
+
     this.dom.monitorModeBadge.textContent = 'TESTING';
     this.dom.monitorModeBadge.classList.add('is-active');
     this.dom.monitorLineTitle.textContent = `${lineDef.code} // ${lineDef.name}`;
@@ -420,10 +464,14 @@ class MochiFactoryApp {
   }
 
   _showResult(result) {
+    this._resetHoldState();
     this.mode = 'result';
     this._resultAcceptTime = performance.now() + 350;
 
     this.dom.resultLineCode.textContent = result.lineMeta.code;
+    if (this.dom.resScoreLabel) {
+      this.dom.resScoreLabel.textContent = result.lineMeta.scoreLabel || '耐久回数';
+    }
     this.dom.resScore.textContent = String(result.score).padStart(2, '0');
     this.dom.resBest.textContent = String(result.bestScore).padStart(2, '0');
     this.dom.resRecovery.textContent = result.recoveryRate;
@@ -468,11 +516,12 @@ class MochiFactoryApp {
       card.className = `line-card ${line.playable ? 'is-playable' : 'is-offline'}`;
       card.disabled = !line.playable;
 
+      const unit = line.passUnit || '回';
       const badgeText = !line.playable
         ? 'OFFLINE'
         : rec.passed
         ? 'PASS'
-        : `PASS: ${line.passThreshold}回`;
+        : `PASS: ${line.passThreshold}${unit}`;
       const badgeClass = rec.passed ? 'card-badge is-pass' : 'card-badge';
 
       const tagsHtml = line.tags

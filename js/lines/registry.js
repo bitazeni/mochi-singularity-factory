@@ -3,7 +3,8 @@
  * Adding future test lines only requires registering a new entry here.
  */
 
-import { LINE01_META, Line01PressGame } from './line01_press.js';
+import { LINE01_META, Line01PressGame } from './line01_press.js?v=2';
+import { LINE02_META, Line02CentrifugeGame } from './line02_centrifuge.js?v=2';
 
 export const TEST_LINES = [
   {
@@ -11,14 +12,8 @@ export const TEST_LINES = [
     createGame: (ctx) => new Line01PressGame(ctx),
   },
   {
-    id: 'line02',
-    code: 'LINE-02',
-    name: '遠心分離ストレッチ試験',
-    shortDesc: '高速回転ドラムの遠心力に抗い、ちぎれる限界寸前で収縮を維持する耐久プロトコル。',
-    tags: ['長押し', '張力制御', '整備中'],
-    passThreshold: 10,
-    playable: false,
-    createGame: null,
+    ...LINE02_META,
+    createGame: (ctx) => new Line02CentrifugeGame(ctx),
   },
   {
     id: 'line03',

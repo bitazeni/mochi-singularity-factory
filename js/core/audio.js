@@ -467,6 +467,199 @@ class IndustrialAudioEngine {
     latch.start(now);
     latch.stop(now + 0.055);
   }
+
+  /**
+   * 6. 遠心データ採取完了ビープ (Crisp rising monitor-green point harvest chime)
+   */
+  playCentrifugeTick(score = 1) {
+    const ctx = this._ensureReady();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const step = Math.min(12, Math.max(0, score));
+    const baseFreq = 587.33 * Math.pow(1.045, step); // Gentle escalating D5+ telemetry ping
+
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(3200, now);
+    lpf.frequency.exponentialRampToValueAtTime(1600, now + 0.14);
+    lpf.connect(this._masterGain);
+
+    const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc2.type = 'square';
+
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.25, now + 0.045);
+    osc2.frequency.setValueAtTime(baseFreq * 2.0, now);
+
+    const g1 = ctx.createGain();
+    g1.gain.setValueAtTime(EPSILON, now);
+    g1.gain.linearRampToValueAtTime(0.26, now + 0.006);
+    g1.gain.exponentialRampToValueAtTime(EPSILON, now + 0.14);
+
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(EPSILON, now);
+    g2.gain.linearRampToValueAtTime(0.08, now + 0.005);
+    g2.gain.exponentialRampToValueAtTime(EPSILON, now + 0.08);
+
+    osc.connect(g1);
+    osc2.connect(g2);
+    g1.connect(lpf);
+    g2.connect(lpf);
+
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 0.16);
+    osc2.stop(now + 0.10);
+  }
+
+  /**
+   * 7. 張力軋み音 (Taut rubbery mochi tension creak near breaking limit)
+   */
+  playTensionCreak(ratio = 0.85) {
+    const ctx = this._ensureReady();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const clamped = Math.max(0, Math.min(1, ratio));
+    const f0 = 260 + clamped * 340;
+
+    const bpf = ctx.createBiquadFilter();
+    bpf.type = 'bandpass';
+    bpf.Q.setValueAtTime(8.5, now);
+    bpf.frequency.setValueAtTime(f0 * 1.5, now);
+    bpf.frequency.exponentialRampToValueAtTime(f0 * 2.3, now + 0.09);
+    bpf.connect(this._masterGain);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(f0, now);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 1.18, now + 0.09);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(EPSILON, now);
+    g.gain.linearRampToValueAtTime(0.14, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(EPSILON, now + 0.095);
+
+    osc.connect(g);
+    g.connect(bpf);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  /**
+   * 8. ちぎれ失敗音 (Elastic snap crack + twin sticky rebound plops)
+   */
+  playStretchSnapFail() {
+    const ctx = this._ensureReady();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+
+    // Layer A: High-pitched snap whip transient (bandpass pink noise burst)
+    const { src, startOffset } = this._createNoiseSource(ctx);
+    const bpf = ctx.createBiquadFilter();
+    bpf.type = 'bandpass';
+    bpf.frequency.setValueAtTime(2800, now);
+    bpf.frequency.exponentialRampToValueAtTime(620, now + 0.14);
+    bpf.Q.setValueAtTime(2.2, now);
+
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(EPSILON, now);
+    ng.gain.linearRampToValueAtTime(0.72, now + 0.003);
+    ng.gain.exponentialRampToValueAtTime(EPSILON, now + 0.16);
+
+    src.connect(bpf);
+    bpf.connect(ng);
+    ng.connect(this._masterGain);
+    src.start(now, startOffset, 0.18);
+
+    // Layer B: Rapid upward elastic tear chirp -> sudden drop
+    const snapOsc = ctx.createOscillator();
+    snapOsc.type = 'triangle';
+    snapOsc.frequency.setValueAtTime(340, now);
+    snapOsc.frequency.exponentialRampToValueAtTime(1120, now + 0.032);
+    snapOsc.frequency.exponentialRampToValueAtTime(110, now + 0.24);
+
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.Q.setValueAtTime(10.0, now);
+    lpf.frequency.setValueAtTime(2400, now);
+    lpf.frequency.exponentialRampToValueAtTime(220, now + 0.26);
+
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(EPSILON, now);
+    sg.gain.linearRampToValueAtTime(0.46, now + 0.006);
+    sg.gain.exponentialRampToValueAtTime(EPSILON, now + 0.27);
+
+    snapOsc.connect(sg);
+    sg.connect(lpf);
+    lpf.connect(this._masterGain);
+    snapOsc.start(now);
+    snapOsc.stop(now + 0.29);
+
+    // Layer C: Two sticky half-mochi bounce plops
+    for (const delay of [0.16, 0.27]) {
+      const t0 = now + delay;
+      const plop = ctx.createOscillator();
+      plop.type = 'sine';
+      plop.frequency.setValueAtTime(195, t0);
+      plop.frequency.exponentialRampToValueAtTime(72, t0 + 0.11);
+
+      const pg = ctx.createGain();
+      pg.gain.setValueAtTime(EPSILON, t0);
+      pg.gain.linearRampToValueAtTime(0.32, t0 + 0.006);
+      pg.gain.exponentialRampToValueAtTime(EPSILON, t0 + 0.13);
+
+      plop.connect(pg);
+      pg.connect(this._masterGain);
+      plop.start(t0);
+      plop.stop(t0 + 0.15);
+    }
+  }
+
+  /**
+   * 9. 過収縮ロックアップ失敗音 (Mechanical core stall + low detuned buzz)
+   */
+  playOverClenchFail() {
+    const ctx = this._ensureReady();
+    if (!ctx) return;
+
+    this.playHydraulicPress(0.75);
+    const now = ctx.currentTime;
+    const dur = 0.42;
+
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.Q.setValueAtTime(6.0, now);
+    lpf.frequency.setValueAtTime(980, now);
+    lpf.frequency.exponentialRampToValueAtTime(140, now + dur);
+    lpf.connect(this._masterGain);
+
+    const oscA = ctx.createOscillator();
+    const oscB = ctx.createOscillator();
+    oscA.type = 'sawtooth';
+    oscB.type = 'square';
+    oscA.frequency.setValueAtTime(165, now);
+    oscA.frequency.exponentialRampToValueAtTime(52, now + dur);
+    oscB.frequency.setValueAtTime(171, now);
+    oscB.frequency.exponentialRampToValueAtTime(49, now + dur);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(EPSILON, now);
+    g.gain.linearRampToValueAtTime(0.30, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(EPSILON, now + dur);
+
+    oscA.connect(g);
+    oscB.connect(g);
+    g.connect(lpf);
+    oscA.start(now);
+    oscB.start(now);
+    oscA.stop(now + dur + 0.02);
+    oscB.stop(now + dur + 0.02);
+  }
 }
 
 export const audioEngine = new IndustrialAudioEngine();

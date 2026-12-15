@@ -9,7 +9,7 @@
  * - Too early or too late -> flattened into wafer-thin noshimochi (stoic deadpan face unchanged).
  */
 
-import { MochiActor } from '../core/mochi.js';
+import { MochiActor } from '../core/mochi.js?v=2';
 import { LOGICAL_WIDTH } from '../core/renderer.js';
 
 export const LINE01_META = {
@@ -19,6 +19,9 @@ export const LINE01_META = {
   shortDesc: '油圧プレスの着弾スレスレで変形し衝撃をいなせ。3回以降は寸止めフェイント発生。',
   tags: ['タイミング', '1ボタン', '油圧耐久'],
   passThreshold: 5,
+  passUnit: '回',
+  scoreLabel: '耐久回数',
+  controlsHint: '着弾スレスレのタイミングで入力して変形回避',
   playable: true,
 };
 

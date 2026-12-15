@@ -314,6 +314,42 @@ export class MochiActor {
   }
 
   /**
+   * Continuous externally-driven deformation (e.g. centrifuge tension stretch).
+   * Preserves spring-damper wobble and deadpan face alignment.
+   */
+  setCustomStretch(targetX, targetY, stiffness = 210, damping = 13.5) {
+    this.mode = 'custom';
+    this._holdTimer = 0;
+    this.targetScaleX = targetX;
+    this.targetScaleY = targetY;
+    this.stiffness = stiffness;
+    this.damping = damping;
+  }
+
+  /**
+   * Over-compressed dense mochi marble state (for centrifuge over-clench failure).
+   */
+  triggerCompressedBall() {
+    this.mode = 'custom';
+    this._holdTimer = 0;
+    this.targetScaleX = 0.54;
+    this.targetScaleY = 0.64;
+    this.scaleX = 0.44;
+    this.scaleY = 0.52;
+    this.velX = -1.8;
+    this.velY = -1.5;
+    this.stiffness = 240;
+    this.damping = 11;
+  }
+
+  /**
+   * Toggle ground contact shadow (hide when suspended inside centrifuge drum).
+   */
+  setShadowVisible(visible) {
+    this.shadowGfx.visible = Boolean(visible);
+  }
+
+  /**
    * Hit-test in logical 320x180 coordinates (for portal mochi poking).
    */
   containsPoint(lx, ly) {
@@ -376,9 +412,11 @@ export class MochiActor {
 
     // Ground contact shadow adapts to current horizontal footprint
     this.shadowGfx.clear();
-    this.shadowGfx.beginFill(0x0b0e13, 0.55);
-    this.shadowGfx.drawEllipse(0, 0, Math.round(currentW * 0.46), 2);
-    this.shadowGfx.endFill();
+    if (this.shadowGfx.visible) {
+      this.shadowGfx.beginFill(0x0b0e13, 0.55);
+      this.shadowGfx.drawEllipse(0, 0, Math.round(currentW * 0.46), 2);
+      this.shadowGfx.endFill();
+    }
 
     // Stubby little side arms track the lower-mid silhouette edges with subtle idle sway
     const armSway = this.mode === 'noshimochi' ? 0 : Math.sin(this._breathTime * 2.7 + 0.5) * 0.7;
