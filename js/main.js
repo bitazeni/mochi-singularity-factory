@@ -505,8 +505,30 @@ class MochiFactoryApp {
   }
 }
 
-window.addEventListener('DOMContentLoaded', () => {
+function ensurePixiLoaded() {
+  if (typeof window.PIXI !== 'undefined') {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = new URL('./vendor/pixi.min.js', import.meta.url).href;
+    script.onload = () => {
+      if (typeof window.PIXI !== 'undefined') {
+        resolve();
+      } else {
+        reject(new Error('PixiJS v7 local fallback loaded without PIXI global.'));
+      }
+    };
+    script.onerror = () => {
+      reject(new Error('PixiJS v7 failed to load from CDN and local fallback.'));
+    };
+    document.head.appendChild(script);
+  });
+}
+
+async function boot() {
   try {
+    await ensurePixiLoaded();
     window.__mochiFactory = new MochiFactoryApp();
   } catch (err) {
     console.error('[MOCHI-SINGULARITY FACTORY] Initialization error:', err);
@@ -515,4 +537,10 @@ window.addEventListener('DOMContentLoaded', () => {
       status.textContent = `システム初期化エラー：${err.message}`;
     }
   }
-});
+}
+
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', boot, { once: true });
+} else {
+  boot();
+}
